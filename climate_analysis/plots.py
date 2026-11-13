@@ -52,3 +52,30 @@ def plot_temperature_anomalies(anomalies):
     fig.tight_layout()
 
     return fig, ax
+
+def plot_seasonal_average(seasonal_average):
+    fig, ax = plt.subplots(figsize=(8, 5))
+
+    ax.bar(seasonal_average.index, seasonal_average.values)
+
+    ax.set_title("Average Temperature by Season")
+    ax.set_xlabel("Season")
+    ax.set_ylabel("Temperature (°C)")
+    ax.grid(axis="y")
+    fig.tight_layout()
+
+    return fig, ax
+
+
+def plot_hot_days(hot_days):
+    fig, ax = plt.subplots(figsize=(10, 5))
+
+    ax.bar(hot_days.index, hot_days.values)
+
+    ax.set_title("Number of Hot Days per Year")
+    ax.set_xlabel("Year")
+    ax.set_ylabel("Number of Hot Days")
+    ax.grid(axis="y")
+    fig.tight_layout()
+
+    return fig, ax

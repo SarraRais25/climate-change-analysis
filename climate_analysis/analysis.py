@@ -45,3 +45,20 @@ def calculate_seasonal_average(df):
     })
 
     return df.groupby("season")["temperature_mean"].mean()
+
+
+def calculate_hot_days(df, baseline_start=1991, baseline_end=2020):
+    df = df.copy()
+    df["date"] = pd.to_datetime(df["date"])
+    df["year"] = df["date"].dt.year
+
+    baseline = df[df["year"].between(baseline_start, baseline_end)]
+    threshold = baseline["temperature_max"].quantile(0.95)
+
+    complete_years = df[df["year"] < df["year"].max()]
+
+    return (
+        complete_years[complete_years["temperature_max"] > threshold]
+        .groupby("year")
+        .size()
+    )
