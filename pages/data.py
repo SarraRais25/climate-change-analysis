@@ -1,128 +1,55 @@
+"""Explore Data: browse, check and download the daily weather records."""
 
 import streamlit as st
-import pandas as pd
 
-from climate_analysis.collection import load_weather_data
-
-
-# --------------------------------------------------
-# 1. Available datasets
-# --------------------------------------------------
-
-cities = {
-    "Milan": "milan_weather.csv",
-    "Tunis": "tunis_weather.csv",
-    "Dubai": "dubai_weather.csv"
-}
+from climate_analysis import analysis, ui
 
 
 # --------------------------------------------------
-# 2. Load data
+# 1. Style, header placeholder and filters
 # --------------------------------------------------
 
-@st.cache_data
-def load_data(filename):
-    df = load_weather_data(filename)
-    df["date"] = pd.to_datetime(df["date"])
-    return df
+ui.apply_style()
 
+# The header depends on the selected city, so a placeholder is created
+# first (to keep it at the top) and filled once the city is known.
+header = st.container()
 
-# --------------------------------------------------
-# 3. Page styling
-# --------------------------------------------------
+city_column, years_column, _ = st.columns([1, 2, 1])
 
-st.markdown("""
-<style>
-    .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2rem;
-    }
+with city_column:
+    selected_city = st.selectbox("City", options=list(ui.CITY_FILES))
 
-    .hero {
-        padding: 1.8rem;
-        border-radius: 16px;
-        background: linear-gradient(120deg, #0f766e, #155e75);
-        color: white;
-        margin-bottom: 1.5rem;
-    }
+df = ui.load_or_stop(ui.load_city, selected_city)
 
-    .hero h1 {
-        color: white;
-        margin-bottom: 0.4rem;
-    }
+min_year = int(df["date"].dt.year.min())
+max_year = int(df["date"].dt.year.max())
 
-    .hero p {
-        color: #e0f2f1;
-        margin-bottom: 0;
-    }
-
-    div[data-testid="stMetric"] {
-        background: rgba(128, 128, 128, 0.08);
-        border: 1px solid rgba(128, 128, 128, 0.15);
-        padding: 16px;
-        border-radius: 12px;
-    }
-</style>
-""", unsafe_allow_html=True)
-
-
-# --------------------------------------------------
-# 4. Page header
-# --------------------------------------------------
-
-st.markdown("""
-<div class="hero">
-    <h1>📂 Historical Weather Explorer</h1>
-    <p>
-        Explore daily weather records, inspect historical observations
-        and download datasets for different cities.
-    </p>
-</div>
-""", unsafe_allow_html=True)
-
-
-# --------------------------------------------------
-# 5. Sidebar filters
-# --------------------------------------------------
-
-with st.sidebar:
-
-    st.title("🌍 Climate Explorer")
-    st.caption("Explore the historical weather datasets.")
-
-    st.divider()
-
-    selected_city = st.selectbox(
-        "Select a city",
-        options=list(cities.keys())
-    )
-
-    df = load_data(cities[selected_city])
-
-    min_year = int(df["date"].dt.year.min())
-    max_year = int(df["date"].dt.year.max())
-
+with years_column:
     selected_years = st.slider(
-        "Select year range",
+        "Year range",
         min_value=min_year,
         max_value=max_year,
-        value=(min_year, max_year)
+        value=(min_year, max_year),
     )
 
-    st.divider()
-
-    st.caption("Source: Open-Meteo Historical Weather API")
-    st.caption("Weather dataset: ERA5 reanalysis")
+with header:
+    ui.hero(
+        "Historical weather explorer",
+        "Browse the daily weather records, check the quality of the data "
+        "and download the datasets of each city.",
+        eyebrow=f"Data · {selected_city}",
+        anomalies=ui.city_anomalies(selected_city),
+        credit=f"Background: yearly temperature anomaly of {selected_city}, "
+               "one stripe per year",
+    )
 
 
 # --------------------------------------------------
-# 6. Filter selected dataset
+# 2. Filter the selected dataset
 # --------------------------------------------------
 
-filtered_df = df[
-    df["date"].dt.year.between(*selected_years)
-].copy()
-
+filtered_df = df[df["date"].dt.year.between(*selected_years)].copy()
 
 if filtered_df.empty:
     st.warning("No weather records found for this selection.")
@@ -130,89 +57,79 @@ if filtered_df.empty:
 
 
 # --------------------------------------------------
-# 7. Dataset information
+# 3. Dataset information
 # --------------------------------------------------
 
-st.subheader(f"📍 {selected_city} Dataset")
-
-st.caption(
-    f"Daily observations from {selected_years[0]} "
-    f"to {selected_years[1]}."
+ui.section(
+    "pin", f"{selected_city} dataset",
+    f"Daily observations from {selected_years[0]} to {selected_years[1]}.",
+    eyebrow="Summary",
 )
 
-total_records = len(filtered_df)
-missing_values = int(filtered_df.isna().sum().sum())
-
-col1, col2 = st.columns(2)
-
-col1.metric(
-    "Total Records",
-    f"{total_records:,}"
-)
-
-col2.metric(
-    "Missing Values",
-    f"{missing_values:,}"
-)
-
-st.divider()
+col1, col2, col3, col4 = st.columns(4)
+col1.metric("Total records", f"{len(filtered_df):,}")
+col2.metric("Missing values", f"{int(filtered_df.isna().sum().sum()):,}")
+col3.metric("Hottest day", f"{filtered_df['temperature_max'].max():.1f} °C")
+col4.metric("Coldest day", f"{filtered_df['temperature_min'].min():.1f} °C")
 
 
 # --------------------------------------------------
-# 8. Daily weather records
+# 4. Data quality
 # --------------------------------------------------
 
-st.subheader("📋 Daily Weather Records")
-
-st.caption(
-    "Browse the original daily observations for the selected city."
+ui.section(
+    "shield", "Data quality check",
+    "Checks run before the analysis: duplicated or missing days, missing "
+    "values and impossible values (max < min, temperatures outside "
+    "-90..60 °C).",
+    eyebrow="Quality",
 )
 
-st.write(f"**{total_records:,} records found**")
+with ui.card():
+    all_cities = {city: ui.load_city(city) for city in ui.CITY_FILES}
+    st.dataframe(analysis.quality_report(all_cities), width="stretch")
 
 
-st.dataframe(
-    filtered_df,
-    width="stretch",
-    hide_index=True,
-    column_config={
-        "date": st.column_config.DateColumn(
-            "Date",
-            format="YYYY-MM-DD"
+# --------------------------------------------------
+# 5. Daily weather records
+# --------------------------------------------------
+
+ui.section(
+    "table", "Daily weather records",
+    f"The original daily observations: <b>{len(filtered_df):,} records</b> "
+    "for the selected period.",
+    eyebrow="Records",
+)
+
+with ui.card():
+    st.dataframe(
+        filtered_df,
+        width="stretch",
+        hide_index=True,
+        height=420,
+        column_config={
+            "date": st.column_config.DateColumn("Date", format="YYYY-MM-DD"),
+            "temperature_max": st.column_config.NumberColumn(
+                "Maximum Temperature (°C)", format="%.1f"),
+            "temperature_min": st.column_config.NumberColumn(
+                "Minimum Temperature (°C)", format="%.1f"),
+            "temperature_mean": st.column_config.NumberColumn(
+                "Mean Temperature (°C)", format="%.1f"),
+            "precipitation": st.column_config.NumberColumn(
+                "Precipitation (mm)", format="%.1f"),
+        },
+    )
+
+    st.download_button(
+        label="Download filtered dataset (CSV)",
+        icon=":material/download:",
+        data=filtered_df.to_csv(index=False),
+        file_name=(
+            f"{selected_city.lower()}_weather_"
+            f"{selected_years[0]}-{selected_years[1]}.csv"
         ),
-        "temperature_max": st.column_config.NumberColumn(
-            "Maximum Temperature (°C)",
-            format="%.1f"
-        ),
-        "temperature_min": st.column_config.NumberColumn(
-            "Minimum Temperature (°C)",
-            format="%.1f"
-        ),
-        "temperature_mean": st.column_config.NumberColumn(
-            "Mean Temperature (°C)",
-            format="%.1f"
-        ),
-        "precipitation": st.column_config.NumberColumn(
-            "Precipitation (mm)",
-            format="%.1f"
-        )
-    }
-)
+        mime="text/csv",
+        type="primary",
+    )
 
-
-# --------------------------------------------------
-# 9. Download filtered dataset
-# --------------------------------------------------
-
-st.divider()
-
-st.download_button(
-    label="⬇️ Download filtered dataset (CSV)",
-    data=filtered_df.to_csv(index=False),
-    file_name=(
-        f"{selected_city.lower()}_weather_"
-        f"{selected_years[0]}-{selected_years[1]}.csv"
-    ),
-    mime="text/csv",
-    type="primary"
-)
+ui.footer()
